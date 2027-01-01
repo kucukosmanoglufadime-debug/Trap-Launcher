@@ -101,6 +101,28 @@ public class GameActivity extends BaseActivity implements ControlButtonMenuListe
     private GameRenderer mGameRenderer;
 
     Instance instance;
+
+    // Playtime is saved while playing, the game process can end without warning
+    private final android.os.Handler mPlaytimeHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private java.io.File mPlaytimeFile;
+    private final Runnable mPlaytimeTick = new Runnable() {
+        @Override
+        public void run() {
+            addPlaytime(15);
+            mPlaytimeHandler.postDelayed(this, 15000);
+        }
+    };
+
+    private void addPlaytime(long seconds) {
+        if(mPlaytimeFile == null) return;
+        long total = 0;
+        try {
+            total = Long.parseLong(git.artdeell.mojo.Tools.read(mPlaytimeFile.getAbsolutePath()).trim());
+        } catch (Exception ignored) {}
+        try(java.io.FileWriter writer = new java.io.FileWriter(mPlaytimeFile)) {
+            writer.write(Long.toString(total + seconds));
+        } catch (java.io.IOException ignored) {}
+    }
     Account account;
 
     private ArrayAdapter<String> gameActionArrayAdapter;
@@ -125,6 +147,8 @@ public class GameActivity extends BaseActivity implements ControlButtonMenuListe
             return;
         }
         mGameRenderer = new GameRenderer(instance.getLaunchRenderer());
+        mPlaytimeFile = new java.io.File(new java.io.File(git.artdeell.mojo.Tools.DIR_GAME_HOME, "instances/"
+                + LauncherPreferences.DEFAULT_PREF.getString(LauncherPreferences.PREF_KEY_CURRENT_INSTANCE, "")), "playtime.txt");
 
         if(!PREF_ZINK_PREFER_SYSTEM_DRIVER) {
             mGameRenderer.overrideVulkanDriver();
@@ -331,11 +355,14 @@ public class GameActivity extends BaseActivity implements ControlButtonMenuListe
         ContextExecutor.setActivity(this);
         if(PREF_ENABLE_GYRO) mGyroControl.enable();
         PLATFORM.setHovered(true);
+        mPlaytimeHandler.removeCallbacks(mPlaytimeTick);
+        mPlaytimeHandler.postDelayed(mPlaytimeTick, 15000);
     }
 
     @Override
     protected void onPause() {
         ContextExecutor.clearActivity();
+        mPlaytimeHandler.removeCallbacks(mPlaytimeTick);
         mGyroControl.disable();
         // Avoid going through the JNI each time.
         if (Platform.isGrabbing()){
