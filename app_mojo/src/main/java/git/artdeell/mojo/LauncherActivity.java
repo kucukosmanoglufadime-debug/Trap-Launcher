@@ -43,6 +43,7 @@ import git.artdeell.mojo.fragments.MicrosoftLoginFragment;
 import git.artdeell.mojo.fragments.ModDownloadFragment;
 import git.artdeell.mojo.fragments.ProfileTypeSelectFragment;
 import git.artdeell.mojo.fragments.SelectAuthFragment;
+import git.artdeell.mojo.fragments.SkinFragment;
 import git.artdeell.mojo.instances.Instance;
 import git.artdeell.mojo.instances.InstanceInstaller;
 import git.artdeell.mojo.instances.Instances;
@@ -136,6 +137,7 @@ public class LauncherActivity extends BaseActivity {
         // Hidden for now, the version selector at the bottom already creates profiles
         create.setVisibility(View.GONE);
         addMenuButton(panel, dialog, "Mod indir", ModDownloadFragment.class, ModDownloadFragment.TAG);
+        addMenuButton(panel, dialog, "Skin değiştir", SkinFragment.class, SkinFragment.TAG);
 
         dialog.setContentView(panel, new ViewGroup.LayoutParams(width, ViewGroup.LayoutParams.MATCH_PARENT));
         dialog.show();
