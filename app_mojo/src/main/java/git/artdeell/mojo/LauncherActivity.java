@@ -32,6 +32,7 @@ import git.artdeell.mojo.extra.ExtraCore;
 import git.artdeell.mojo.extra.ExtraListener;
 import git.artdeell.mojo.fragments.MainMenuFragment;
 import git.artdeell.mojo.fragments.MicrosoftLoginFragment;
+import git.artdeell.mojo.fragments.ModDownloadFragment;
 import git.artdeell.mojo.fragments.ProfileTypeSelectFragment;
 import git.artdeell.mojo.fragments.SelectAuthFragment;
 import git.artdeell.mojo.instances.Instance;
@@ -108,6 +109,12 @@ public class LauncherActivity extends BaseActivity {
         menu.getMenu().add("Profil oluştur").setOnMenuItemClickListener(item -> {
             if(!getSupportFragmentManager().isStateSaved()) {
                 Tools.swapFragment(this, ProfileTypeSelectFragment.class, ProfileTypeSelectFragment.TAG, null);
+            }
+            return true;
+        });
+        menu.getMenu().add("Mod indir").setOnMenuItemClickListener(item -> {
+            if(!getSupportFragmentManager().isStateSaved()) {
+                Tools.swapFragment(this, ModDownloadFragment.class, ModDownloadFragment.TAG, null);
             }
             return true;
         });
