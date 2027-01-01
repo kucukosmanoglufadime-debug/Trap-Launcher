@@ -11,7 +11,15 @@ import android.os.Bundle;
 import android.system.Os;
 import android.view.View;
 import android.widget.ImageButton;
-import android.widget.PopupMenu;
+import android.app.Dialog;
+import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
+import android.view.Gravity;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.activity.result.ActivityResultLauncher;
@@ -104,21 +112,53 @@ public class LauncherActivity extends BaseActivity {
         }
     };
 
-    private void showMainPopupMenu(View anchor) {
-        PopupMenu menu = new PopupMenu(this, anchor);
-        menu.getMenu().add("Profil oluştur").setOnMenuItemClickListener(item -> {
-            if(!getSupportFragmentManager().isStateSaved()) {
-                Tools.swapFragment(this, ProfileTypeSelectFragment.class, ProfileTypeSelectFragment.TAG, null);
-            }
-            return true;
+    /** Side menu that slides in from the left */
+    private void showSideMenu(View anchor) {
+        Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        float density = getResources().getDisplayMetrics().density;
+        int width = Math.min((int) (280 * density), (int) (getResources().getDisplayMetrics().widthPixels * 0.75f));
+
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setBackgroundResource(R.color.background_app);
+        int pad = (int) (16 * density);
+        panel.setPadding(pad, pad * 2, pad, pad);
+
+        TextView title = new TextView(this);
+        title.setText("Trap Launcher");
+        title.setTextSize(22);
+        title.setTextColor(Color.WHITE);
+        title.setPadding(0, 0, 0, pad);
+        panel.addView(title);
+
+        Button create = addMenuButton(panel, dialog, "Profil oluştur", ProfileTypeSelectFragment.class, ProfileTypeSelectFragment.TAG);
+        // Hidden for now, the version selector at the bottom already creates profiles
+        create.setVisibility(View.GONE);
+        addMenuButton(panel, dialog, "Mod indir", ModDownloadFragment.class, ModDownloadFragment.TAG);
+
+        dialog.setContentView(panel, new ViewGroup.LayoutParams(width, ViewGroup.LayoutParams.MATCH_PARENT));
+        dialog.show();
+        Window window = dialog.getWindow();
+        if(window == null) return;
+        window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        window.setGravity(Gravity.START);
+        window.setLayout(width, ViewGroup.LayoutParams.MATCH_PARENT);
+        panel.setTranslationX(-width);
+        panel.animate().translationX(0).setDuration(200);
+    }
+
+    private Button addMenuButton(LinearLayout panel, Dialog dialog, String text,
+                                 Class<? extends Fragment> target, String tag) {
+        Button button = new Button(this);
+        button.setText(text);
+        button.setAllCaps(false);
+        button.setOnClickListener(v -> {
+            dialog.dismiss();
+            if(!getSupportFragmentManager().isStateSaved()) Tools.swapFragment(this, target, tag, null);
         });
-        menu.getMenu().add("Mod indir").setOnMenuItemClickListener(item -> {
-            if(!getSupportFragmentManager().isStateSaved()) {
-                Tools.swapFragment(this, ModDownloadFragment.class, ModDownloadFragment.TAG, null);
-            }
-            return true;
-        });
-        menu.show();
+        panel.addView(button);
+        return button;
     }
 
     private final ExtraListener<Boolean> mLaunchGameListener = (key, value) -> {
@@ -209,7 +249,7 @@ public class LauncherActivity extends BaseActivity {
         ProgressKeeper.addTaskCountListener((mProgressServiceKeeper = new ProgressServiceKeeper(this)));
 
         mSettingsButton.setOnClickListener(mSettingButtonListener);
-        mMenuButton.setOnClickListener(this::showMainPopupMenu);
+        mMenuButton.setOnClickListener(this::showSideMenu);
         ProgressKeeper.addTaskCountListener(mProgressLayout);
         ExtraCore.addExtraListener(ExtraConstants.BACK_PREFERENCE, mBackPreferenceListener);
         ExtraCore.addExtraListener(ExtraConstants.SELECT_AUTH_METHOD, mSelectAuthMethod);
