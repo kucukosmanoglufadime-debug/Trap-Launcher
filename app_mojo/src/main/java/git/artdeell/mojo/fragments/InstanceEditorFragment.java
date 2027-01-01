@@ -75,6 +75,13 @@ public class InstanceEditorFragment extends Fragment implements CropperUtils.Cro
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         bindViews(view);
 
+        com.kdt.mcgui.MineButton settings = new com.kdt.mcgui.MineButton(view.getContext());
+        settings.setText("Profil ayarları");
+        settings.setOnClickListener(v -> Tools.swapFragment(requireActivity(),
+                ProfileSettingsFragment.class, ProfileSettingsFragment.TAG, null));
+        ((ViewGroup) view).addView(settings, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
         RendererCache list = RendererCache.getCompatibleRenderers(view.getContext());
         mRenderNames = list.rendererIds;
         List<String> renderList = new ArrayList<>(list.rendererDisplayNames.length + 1);
