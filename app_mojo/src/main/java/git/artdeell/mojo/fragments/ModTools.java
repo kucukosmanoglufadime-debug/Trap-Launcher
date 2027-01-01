@@ -193,6 +193,8 @@ final class ModTools {
 
     /** Copies a game directory, leaving the profile's own metadata behind */
     static void copyTree(File source, File target) throws IOException {
+        // A profile that was never played has no game folder yet
+        if(!source.exists()) return;
         if(source.isDirectory()) {
             if(!target.isDirectory() && !target.mkdirs()) throw new IOException("Klasör açılamadı: " + target);
             File[] children = source.listFiles();
