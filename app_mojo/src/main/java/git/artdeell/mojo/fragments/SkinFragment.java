@@ -4,14 +4,12 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
-import android.graphics.drawable.BitmapDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
-import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
@@ -43,6 +41,7 @@ import git.artdeell.mojo.Tools;
 import git.artdeell.mojo.authenticator.AuthType;
 import git.artdeell.mojo.authenticator.accounts.Account;
 import git.artdeell.mojo.authenticator.accounts.Accounts;
+import git.artdeell.mojo.utils.DownloadUtils;
 
 /** Uploads a new skin to the signed in Microsoft account */
 public class SkinFragment extends Fragment {
@@ -57,7 +56,8 @@ public class SkinFragment extends Fragment {
 
     private byte[] mSkin;
     private TextView mStatus;
-    private ImageView mPreview;
+    private SkinModelView mPreview;
+    private Bitmap mPicked;
     private Button mUpload;
     private RadioButton mSlim;
     private Button mCape;
@@ -80,9 +80,9 @@ public class SkinFragment extends Fragment {
         mStatus.setTextColor(Color.WHITE);
         root.addView(mStatus);
 
-        mPreview = new ImageView(context);
+        mPreview = new SkinModelView(context);
         root.addView(mPreview, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, (int) (180 * density)));
+                ViewGroup.LayoutParams.MATCH_PARENT, (int) (300 * density)));
 
         Button pick = new Button(context);
         pick.setText("Skin seç (PNG)");
@@ -101,6 +101,10 @@ public class SkinFragment extends Fragment {
         models.addView(mSlim);
         models.check(classic.getId());
         root.addView(models);
+        // A picked skin can be tried with both arm types before uploading
+        models.setOnCheckedChangeListener((group, id) -> {
+            if(mPicked != null) mPreview.setSkin(mPicked, mSlim.isChecked());
+        });
 
         mUpload = new Button(context);
         mUpload.setText("Skini yükle");
@@ -122,6 +126,7 @@ public class SkinFragment extends Fragment {
             mCape.setEnabled(false);
         } else {
             mStatus.setText("Hesap: " + account.username);
+            showActive(account.accessToken);
         }
         return scroll;
     }
@@ -145,9 +150,8 @@ public class SkinFragment extends Fragment {
             if(bitmap == null || bitmap.getWidth() != 64 || (bitmap.getHeight() != 64 && bitmap.getHeight() != 32))
                 throw new Exception("Skin 64x64 veya 64x32 PNG olmalı");
             mSkin = data;
-            BitmapDrawable drawable = new BitmapDrawable(getResources(), bitmap);
-            drawable.setFilterBitmap(false);
-            mPreview.setImageDrawable(drawable);
+            mPicked = bitmap;
+            mPreview.setSkin(bitmap, mSlim.isChecked());
             mUpload.setEnabled(true);
             mStatus.setText("Skin seçildi, kol tipini seçip yükle.");
         } catch (Exception e) {
@@ -175,12 +179,55 @@ public class SkinFragment extends Fragment {
                 result = "Yüklenemedi: " + e.getMessage();
             }
             String message = result;
+            if(message.startsWith("Skin değiştirildi")) {
+                mPicked = null;
+                showActive(token);
+            }
             Tools.runOnUiThread(() -> {
                 if(!isAdded()) return;
                 mStatus.setText(message);
                 mUpload.setEnabled(true);
             });
         });
+    }
+
+    /** Shows the skin and cape the account is wearing right now */
+    private void showActive(String token) {
+        MojoApplication.sExecutorService.submit(() -> {
+            try {
+                JSONObject profile = new JSONObject(request("GET", PROFILE_URL, token, null));
+                JSONObject skin = active(profile.optJSONArray("skins"));
+                JSONObject cape = active(profile.optJSONArray("capes"));
+                Bitmap skinImage = skin == null ? null : texture(skin.getString("url"));
+                Bitmap capeImage = cape == null ? null : texture(cape.getString("url"));
+                boolean slim = skin != null && "SLIM".equalsIgnoreCase(skin.optString("variant"));
+                ui(() -> {
+                    mPreview.setCape(capeImage);
+                    // A skin picked meanwhile stays on the model
+                    if(mPicked != null || skinImage == null) return;
+                    mSlim.setChecked(slim);
+                    if(!slim) ((RadioGroup) mSlim.getParent()).check(((RadioGroup) mSlim.getParent()).getChildAt(0).getId());
+                    mPreview.setSkin(skinImage, slim);
+                });
+            } catch (Exception e) {
+                ui(() -> mStatus.setText("Aktif skin alınamadı: " + e.getMessage()));
+            }
+        });
+    }
+
+    private static JSONObject active(JSONArray list) {
+        for(int i = 0; list != null && i < list.length(); i++) {
+            JSONObject item = list.optJSONObject(i);
+            if(item != null && "ACTIVE".equals(item.optString("state"))) return item;
+        }
+        return null;
+    }
+
+    private static Bitmap texture(String url) throws Exception {
+        ByteArrayOutputStream stream = new ByteArrayOutputStream();
+        DownloadUtils.download(url.replace("http://", "https://"), stream);
+        byte[] data = stream.toByteArray();
+        return BitmapFactory.decodeByteArray(data, 0, data.length);
     }
 
     /** Lists the capes the account owns */
@@ -229,7 +276,10 @@ public class SkinFragment extends Fragment {
             try {
                 if(capeId == null) request("DELETE", CAPE_URL, token, null);
                 else request("PUT", CAPE_URL, token, new JSONObject().put("capeId", capeId).toString());
-                ui(() -> finishCape("Pelerin değiştirildi!"));
+                ui(() -> {
+                    finishCape("Pelerin değiştirildi!");
+                    showActive(token);
+                });
             } catch (Exception e) {
                 ui(() -> finishCape("Pelerin değiştirilemedi: " + e.getMessage()));
             }
