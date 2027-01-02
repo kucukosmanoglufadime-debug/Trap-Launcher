@@ -1,6 +1,13 @@
 package git.artdeell.mojo.fragments;
 
 import android.content.Context;
+import android.graphics.Matrix;
+import android.graphics.SurfaceTexture;
+import android.media.MediaPlayer;
+import android.view.Surface;
+import android.view.TextureView;
+import git.artdeell.mojo.MojoApplication;
+import git.artdeell.mojo.Tools;
 import android.graphics.ColorFilter;
 import android.graphics.ImageDecoder;
 import android.graphics.PixelFormat;
@@ -59,8 +66,9 @@ public class ThemeFragment extends Fragment {
     private static final int[] ACCENTS = {0xE62F4A7A, 0xE62F5D45, 0xE64E3A78, 0xE67A333A, 0xE6383838};
     private static final int IMAGE_ACCENT = 0xD9333A48;
 
-    private final ActivityResultLauncher<String> mPicker =
-            registerForActivityResult(new ActivityResultContracts.GetContent(), this::onPicked);
+    // Opens the Files app, which lists pictures, GIFs and videos together
+    private final ActivityResultLauncher<String[]> mPicker =
+            registerForActivityResult(new ActivityResultContracts.OpenDocument(), this::onPicked);
 
     private static SharedPreferences prefs(Context context) {
         return context.getSharedPreferences("trap_theme", Context.MODE_PRIVATE);
@@ -149,6 +157,8 @@ public class ThemeFragment extends Fragment {
     private static Drawable background(Context context) {
         String theme = prefs(context).getString("theme", "");
         if(theme.equals("custom")) return new ColorDrawable(prefs(context).getInt("background", 0xFF101A30));
+        // The video is a view of its own, nothing may be painted over it here
+        if(theme.equals("video")) return new ColorDrawable(Color.TRANSPARENT);
         if(theme.equals("image")) {
             Drawable animated = animatedImage(context);
             if(animated != null) return animated;
@@ -226,6 +236,7 @@ public class ThemeFragment extends Fragment {
         }
         content.setBackground(background);
         clear(content, content);
+        if("video".equals(prefs(context).getString("theme", ""))) attachVideo(content);
         if(menu != null) menu.setBackground(underline(context, BAR));
     }
 
@@ -303,7 +314,7 @@ public class ThemeFragment extends Fragment {
             select("");
         });
         for(String name : NAMES) add(root, name, () -> select(name));
-        add(root, "Galeriden resim veya GIF", () -> mPicker.launch("image/*"));
+        add(root, "Resim, GIF veya video seç", () -> mPicker.launch(new String[]{"image/*", "video/*"}));
         add(root, "Kendi temanı oluştur", this::showEditor);
         add(root, "Hareket: yağan parçacıklar", () -> animate("particles"));
         add(root, "Hareket: değişen renkler", () -> animate("colors"));
@@ -393,13 +404,105 @@ public class ThemeFragment extends Fragment {
 
     private void onPicked(Uri uri) {
         if(uri == null) return;
-        Context context = requireContext();
-        try(InputStream input = context.getContentResolver().openInputStream(uri);
-            OutputStream output = new FileOutputStream(imageFile(context))) {
-            ModTools.copy(input, output);
-            select("image");
-        } catch (Exception e) {
-            Toast.makeText(context, "Resim açılamadı", Toast.LENGTH_SHORT).show();
-        }
+        Context context = requireContext().getApplicationContext();
+        String type = context.getContentResolver().getType(uri);
+        boolean video = type != null && type.startsWith("video/");
+        Toast.makeText(context, "Arka plan hazırlanıyor...", Toast.LENGTH_SHORT).show();
+        // Videos can be big, so the copy runs in the background
+        MojoApplication.sExecutorService.submit(() -> {
+            File part = new File(context.getFilesDir(), "trap_theme.part");
+            String error = null;
+            try(InputStream input = context.getContentResolver().openInputStream(uri);
+                OutputStream output = new FileOutputStream(part)) {
+                byte[] buffer = new byte[16384];
+                long total = 0;
+                int read;
+                while((read = input.read(buffer)) != -1) {
+                    total += read;
+                    if(total > 100L * 1024 * 1024) throw new Exception("Dosya 100 MB'tan büyük");
+                    output.write(buffer, 0, read);
+                }
+            } catch (Exception e) {
+                error = e.getMessage();
+            }
+            if(error == null && !part.renameTo(imageFile(context))) error = "Dosya kaydedilemedi";
+            if(error != null) part.delete();
+            String message = error;
+            Tools.runOnUiThread(() -> {
+                if(message != null) Toast.makeText(context, "Açılamadı: " + message, Toast.LENGTH_LONG).show();
+                else {
+                    prefs(context).edit().putString("theme", video ? "video" : "image").apply();
+                    if(getActivity() != null) getActivity().recreate();
+                }
+            });
+        });
+    }
+
+    /** Plays the chosen video, muted and looping, behind the whole launcher */
+    private static void attachVideo(View content) {
+        if(!(content.getParent() instanceof ViewGroup)) return;
+        ViewGroup parent = (ViewGroup) content.getParent();
+        Context context = content.getContext();
+        TextureView video = new TextureView(context);
+        video.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
+            private MediaPlayer mPlayer;
+            private Surface mSurface;
+
+            @Override
+            public void onSurfaceTextureAvailable(@NonNull SurfaceTexture texture, int width, int height) {
+                try {
+                    mPlayer = new MediaPlayer();
+                    mSurface = new Surface(texture);
+                    mPlayer.setDataSource(imageFile(context).getAbsolutePath());
+                    mPlayer.setSurface(mSurface);
+                    mPlayer.setLooping(true);
+                    mPlayer.setVolume(0, 0);
+                    mPlayer.setOnVideoSizeChangedListener((player, w, h) -> crop(video, w, h));
+                    mPlayer.setOnPreparedListener(MediaPlayer::start);
+                    mPlayer.prepareAsync();
+                } catch (Exception e) {
+                    release();
+                    Toast.makeText(context, "Video oynatılamadı", Toast.LENGTH_SHORT).show();
+                }
+            }
+
+            @Override
+            public void onSurfaceTextureSizeChanged(@NonNull SurfaceTexture texture, int width, int height) {
+                if(mPlayer != null) crop(video, mPlayer.getVideoWidth(), mPlayer.getVideoHeight());
+            }
+
+            // Happens when the launcher is no longer on screen, for example while playing
+            @Override
+            public boolean onSurfaceTextureDestroyed(@NonNull SurfaceTexture texture) {
+                release();
+                return true;
+            }
+
+            @Override public void onSurfaceTextureUpdated(@NonNull SurfaceTexture texture) {}
+
+            private void release() {
+                if(mPlayer != null) mPlayer.release();
+                if(mSurface != null) mSurface.release();
+                mPlayer = null;
+                mSurface = null;
+            }
+        });
+        View dim = new View(context);
+        dim.setBackgroundColor(0x80000000);
+        ViewGroup.LayoutParams full = new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        parent.addView(video, 0, full);
+        parent.addView(dim, 1, full);
+    }
+
+    /** Fills the screen without stretching the picture */
+    private static void crop(TextureView view, int videoWidth, int videoHeight) {
+        int width = view.getWidth();
+        int height = view.getHeight();
+        if(videoWidth <= 0 || videoHeight <= 0 || width <= 0 || height <= 0) return;
+        float scale = Math.max((float) width / videoWidth, (float) height / videoHeight);
+        Matrix matrix = new Matrix();
+        matrix.setScale(videoWidth * scale / width, videoHeight * scale / height, width / 2f, height / 2f);
+        view.setTransform(matrix);
     }
 }
