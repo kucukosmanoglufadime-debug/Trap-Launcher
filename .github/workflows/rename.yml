@@ -8,7 +8,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: |
-          sed -i -E 's/MJ ?[Ll]auncher/Trap Launcher/g' app_mojo/src/main/res/values*/strings.xml
+          sed -i -E 's/MJ ?[Ll]auncher/Trap Launcher/g; s/\bMJ\b/Trap Launcher/g' app_mojo/src/main/res/values*/strings.xml
           git config user.name "${{ github.actor }}"
           git config user.email "${{ github.actor }}@users.noreply.github.com"
           git commit -am "Rename texts to Trap Launcher"
