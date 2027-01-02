@@ -44,6 +44,7 @@ import git.artdeell.mojo.fragments.ModDownloadFragment;
 import git.artdeell.mojo.fragments.ProfileTypeSelectFragment;
 import git.artdeell.mojo.fragments.SelectAuthFragment;
 import git.artdeell.mojo.fragments.SkinFragment;
+import git.artdeell.mojo.fragments.ThemeFragment;
 import git.artdeell.mojo.instances.Instance;
 import git.artdeell.mojo.instances.InstanceInstaller;
 import git.artdeell.mojo.instances.Instances;
@@ -75,6 +76,7 @@ public class LauncherActivity extends BaseActivity {
     private final FragmentManager.FragmentLifecycleCallbacks mFragmentCallbackListener = new FragmentManager.FragmentLifecycleCallbacks() {
         @Override
         public void onFragmentResumed(@NonNull FragmentManager fm, @NonNull Fragment f) {
+            ThemeFragment.applyScreen(f.getView());
             mSettingsButton.setImageDrawable(ContextCompat.getDrawable(getBaseContext(), f instanceof MainMenuFragment
                     ? R.drawable.ic_px_sliders : R.drawable.ic_px_home));
             mMenuButton.setVisibility(f instanceof MainMenuFragment ? View.VISIBLE : View.INVISIBLE);
@@ -138,6 +140,22 @@ public class LauncherActivity extends BaseActivity {
         create.setVisibility(View.GONE);
         addMenuButton(panel, dialog, "Mod indir", ModDownloadFragment.class, ModDownloadFragment.TAG);
         addMenuButton(panel, dialog, "Skin değiştir", SkinFragment.class, SkinFragment.TAG);
+        Button packs = new Button(this);
+        packs.setText("Kaynak paketleri");
+        packs.setAllCaps(false);
+        packs.setOnClickListener(v -> {
+            dialog.dismiss();
+            new android.app.AlertDialog.Builder(this)
+                    .setItems(new String[]{"Survival", "PvP"}, (d, which) -> {
+                        if(getSupportFragmentManager().isStateSaved()) return;
+                        Bundle args = new Bundle();
+                        args.putBoolean("packs", true);
+                        args.putBoolean("pvp", which == 1);
+                        Tools.swapFragment(this, ModDownloadFragment.class, ModDownloadFragment.TAG, args);
+                    }).show();
+        });
+        panel.addView(packs);
+        addMenuButton(panel, dialog, "Tema", ThemeFragment.class, ThemeFragment.TAG);
 
         dialog.setContentView(panel, new ViewGroup.LayoutParams(width, ViewGroup.LayoutParams.MATCH_PARENT));
         dialog.show();
@@ -252,6 +270,7 @@ public class LauncherActivity extends BaseActivity {
 
         mSettingsButton.setOnClickListener(mSettingButtonListener);
         mMenuButton.setOnClickListener(this::showSideMenu);
+        ThemeFragment.applyWindow(((ViewGroup) findViewById(android.R.id.content)).getChildAt(0));
         ProgressKeeper.addTaskCountListener(mProgressLayout);
         ExtraCore.addExtraListener(ExtraConstants.BACK_PREFERENCE, mBackPreferenceListener);
         ExtraCore.addExtraListener(ExtraConstants.SELECT_AUTH_METHOD, mSelectAuthMethod);
