@@ -79,7 +79,6 @@ public class LauncherActivity extends BaseActivity {
             ThemeFragment.applyScreen(f.getView());
             mSettingsButton.setImageDrawable(ContextCompat.getDrawable(getBaseContext(), f instanceof MainMenuFragment
                     ? R.drawable.ic_px_sliders : R.drawable.ic_px_home));
-            mMenuButton.setVisibility(f instanceof MainMenuFragment ? View.VISIBLE : View.INVISIBLE);
         }
     };
 
@@ -157,6 +156,7 @@ public class LauncherActivity extends BaseActivity {
         panel.addView(packs);
         addMenuButton(panel, dialog, "Tema", ThemeFragment.class, ThemeFragment.TAG);
 
+        ThemeFragment.applyMenu(panel);
         dialog.setContentView(panel, new ViewGroup.LayoutParams(width, ViewGroup.LayoutParams.MATCH_PARENT));
         dialog.show();
         Window window = dialog.getWindow();
