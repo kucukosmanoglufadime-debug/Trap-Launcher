@@ -60,12 +60,24 @@ public class ModDownloadFragment extends Fragment {
     private String mLoader;
     private String mGameVersion;
     private boolean mBusy;
+    private static final int PAGE = 20;
+    private boolean mPacks;
+    private boolean mPvp;
+    private String mQuery = "";
+    private int mPage;
+    private int mTotal;
+    private Button mPrevious;
+    private Button mNext;
+    private TextView mPageText;
 
     @Nullable
     @Override
     public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container, @Nullable Bundle state) {
         Context context = inflater.getContext();
         int pad = (int) (12 * context.getResources().getDisplayMetrics().density);
+        Bundle args = getArguments();
+        mPacks = args != null && args.getBoolean("packs");
+        mPvp = args != null && args.getBoolean("pvp");
 
         LinearLayout root = new LinearLayout(context);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -78,7 +90,7 @@ public class ModDownloadFragment extends Fragment {
 
         LinearLayout searchRow = new LinearLayout(context);
         EditText query = new EditText(context);
-        query.setHint("Mod ara...");
+        query.setHint(mPacks ? "Kaynak paketi ara..." : "Mod ara...");
         query.setSingleLine(true);
         query.setTextColor(Color.WHITE);
         query.setHintTextColor(Color.GRAY);
@@ -103,8 +115,25 @@ public class ModDownloadFragment extends Fragment {
         list.setAdapter(mAdapter);
         root.addView(list, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
 
+        LinearLayout pages = new LinearLayout(context);
+        mPrevious = new Button(context);
+        mPrevious.setText("◀ Geri");
+        mPageText = new TextView(context);
+        mPageText.setTextColor(Color.WHITE);
+        mPageText.setGravity(android.view.Gravity.CENTER);
+        mNext = new Button(context);
+        mNext.setText("İleri ▶");
+        pages.addView(mPrevious);
+        pages.addView(mPageText, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
+        pages.addView(mNext);
+        root.addView(pages);
+        mPrevious.setEnabled(false);
+        mNext.setEnabled(false);
+        mPrevious.setOnClickListener(v -> { mPage--; search(mQuery); });
+        mNext.setOnClickListener(v -> { mPage++; search(mQuery); });
+
         if(readInstance()) {
-            search.setOnClickListener(v -> search(query.getText().toString()));
+            search.setOnClickListener(v -> { mPage = 0; search(query.getText().toString()); });
             list.setOnItemClickListener((parent, view, position, id) -> confirm(position));
             search("");
         } else {
@@ -118,6 +147,13 @@ public class ModDownloadFragment extends Fragment {
         if(instance == null || instance.versionId == null) {
             mStatus.setText("Önce bir profil oluştur ve oyunu bir kez başlat.");
             return false;
+        }
+        if(mPacks) {
+            // Resource packs work on every profile, modded or not
+            mGameVersion = ModTools.profile(instance).game;
+            mModsDir = new File(instance.getGameDirectory(), "resourcepacks");
+            mStatus.setText(header());
+            return true;
         }
         String id = MoJsonExtras.normalizeVersionId(instance.versionId);
         String lower = id.toLowerCase();
@@ -143,10 +179,12 @@ public class ModDownloadFragment extends Fragment {
     }
 
     private String header() {
+        if(mPacks) return (mPvp ? "PvP paketleri " : "Survival paketleri ") + mGameVersion;
         return "Profil: " + mLoader + " " + mGameVersion;
     }
 
     private String loaderFilter() {
+        if(mPacks) return "[\"minecraft\"]";
         // Quilt can also load Fabric mods
         if(mLoader.equals("quilt")) return "[\"quilt\",\"fabric\"]";
         return "[\"" + mLoader + "\"]";
@@ -163,15 +201,27 @@ public class ModDownloadFragment extends Fragment {
     }
 
     private void search(String text) {
+        mQuery = text;
+        int offset = mPage * PAGE;
+        mPrevious.setEnabled(false);
+        mNext.setEnabled(false);
         mStatus.setText(header() + " - aranıyor...");
         MojoApplication.sExecutorService.submit(() -> {
             try {
-                String categories = mLoader.equals("quilt")
-                        ? "[\"categories:quilt\",\"categories:fabric\"]"
-                        : "[\"categories:" + mLoader + "\"]";
-                String facets = "[[\"project_type:mod\"]," + categories + ",[\"versions:" + mGameVersion + "\"]]";
-                JSONArray hits = new JSONObject(DownloadUtils.downloadString(API + "/search?limit=40&query="
-                        + encode(text) + "&facets=" + encode(facets))).getJSONArray("hits");
+                String type;
+                if(mPacks) {
+                    type = "[\"project_type:resourcepack\"]" + (mPvp ? ",[\"categories:combat\"]" : "");
+                } else {
+                    String categories = "quilt".equals(mLoader)
+                            ? "[\"categories:quilt\",\"categories:fabric\"]"
+                            : "[\"categories:" + mLoader + "\"]";
+                    type = "[\"project_type:mod\"]," + categories;
+                }
+                String facets = "[" + type + ",[\"versions:" + mGameVersion + "\"]]";
+                JSONObject response = new JSONObject(DownloadUtils.downloadString(API + "/search?limit=" + PAGE
+                        + "&offset=" + offset + "&query=" + encode(text) + "&facets=" + encode(facets)));
+                JSONArray hits = response.getJSONArray("hits");
+                int total = response.optInt("total_hits");
                 List<String> rows = new ArrayList<>();
                 List<String> ids = new ArrayList<>();
                 List<String> icons = new ArrayList<>();
@@ -189,10 +239,19 @@ public class ModDownloadFragment extends Fragment {
                     mIconUrls.clear();
                     mIconUrls.addAll(icons);
                     mAdapter.notifyDataSetChanged();
-                    mStatus.setText(header() + (rows.isEmpty() ? " - sonuç yok" : " - indirmek için moda dokun"));
+                    mTotal = total;
+                    mPageText.setText("Sayfa " + (mPage + 1) + " / " + Math.max(1, (mTotal + PAGE - 1) / PAGE));
+                    mPrevious.setEnabled(mPage > 0);
+                    mNext.setEnabled(offset + PAGE < mTotal);
+                    mStatus.setText(header() + (rows.isEmpty() ? " - sonuç yok" : " - indirmek için dokun"));
                 });
             } catch (Exception e) {
-                ui(() -> mStatus.setText("Arama başarısız: " + e.getMessage()));
+                ui(() -> {
+                    mStatus.setText("Arama başarısız: " + e.getMessage());
+                    // Let the person move back or retry
+                    mPrevious.setEnabled(mPage > 0);
+                    mNext.setEnabled(offset + PAGE < mTotal);
+                });
             }
         });
     }
@@ -256,7 +315,9 @@ public class ModDownloadFragment extends Fragment {
                     DownloadUtils.downloadFile(file.getString("url"), part);
                     if(!part.renameTo(target)) throw new Exception("Dosya kaydedilemedi");
                 }
-                ui(() -> mStatus.setText("Kuruldu (" + files.size() + " dosya, gerekli modlar dahil)"));
+                ui(() -> mStatus.setText(mPacks
+                        ? "İndirildi. Oyunda Seçenekler → Kaynak Paketleri'nden aç."
+                        : "Kuruldu (" + files.size() + " dosya, gerekli modlar dahil)"));
             } catch (Exception e) {
                 ui(() -> mStatus.setText("İndirme başarısız: " + e.getMessage()));
             } finally {
